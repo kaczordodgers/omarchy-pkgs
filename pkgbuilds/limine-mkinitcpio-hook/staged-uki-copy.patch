@@ -1,5 +1,19 @@
+diff --git a/src/main/java/org/limine/entry/tool/processes/LimineWriter.java b/src/main/java/org/limine/entry/tool/processes/LimineWriter.java
+index ab2455a..308e535 100644
+--- a/src/main/java/org/limine/entry/tool/processes/LimineWriter.java
++++ b/src/main/java/org/limine/entry/tool/processes/LimineWriter.java
+@@ -82,7 +82,8 @@ public record LimineWriter(Config config) {
+         try {
+             Files.writeString(limineTmpConfigPath, configText);
+             Utility.runCommand("sync -f " + limineTmpConfigPath, false, false);
+-            Files.move(limineTmpConfigPath, target, StandardCopyOption.REPLACE_EXISTING);
++            Utility.flush(limineTmpConfigPath);
++            Utility.replaceFile(limineTmpConfigPath, target);
+             if (!configText.equals(Files.readString(target))) {
+                 exitWithError("Published Limine configuration differs from the rendered menu.");
+                 return;
 diff --git a/src/main/java/org/limine/entry/tool/processes/Utility.java b/src/main/java/org/limine/entry/tool/processes/Utility.java
-index 9d50932..5bbbb1c 100644
+index 9d50932..e91aa71 100644
 --- a/src/main/java/org/limine/entry/tool/processes/Utility.java
 +++ b/src/main/java/org/limine/entry/tool/processes/Utility.java
 @@ -6,6 +6,7 @@ import org.limine.entry.tool.objects.LogLevel;
@@ -10,7 +24,7 @@ index 9d50932..5bbbb1c 100644
  import java.nio.charset.StandardCharsets;
  import java.nio.file.*;
  import java.nio.file.attribute.PosixFilePermission;
-@@ -210,9 +211,25 @@ public class Utility {
+@@ -210,13 +211,47 @@ public class Utility {
          if (Files.isRegularFile(target) && Files.mismatch(source, target) == -1) {
              return;
          }
@@ -22,13 +36,11 @@ index 9d50932..5bbbb1c 100644
 +        Path staging = target.resolveSibling(target.getFileName() + ".new");
 +        try {
 +            Files.copy(source, staging, StandardCopyOption.REPLACE_EXISTING);
-+            try (FileChannel channel = FileChannel.open(staging, StandardOpenOption.WRITE)) {
-+                channel.force(true);
-+            }
++            flush(staging);
 +            if (Files.mismatch(source, staging) != -1) {
 +                throw new IOException("Published image differs from its source: " + target);
 +            }
-+            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
++            replaceFile(staging, target);
 +        } catch (Throwable t) {
 +            try {
 +                Files.deleteIfExists(staging);
@@ -39,3 +51,27 @@ index 9d50932..5bbbb1c 100644
          }
          infoMessage("Copied:", sourceFilePath + " -> " + targetFilePath);
      }
+ 
++    /**
++     * Rename a flushed staging file over target, so that a power loss leaves the old file or the new one.
++     * On FAT the rename frees the replaced file's clusters, and target's own directory entry is written only
++     * when the renamed file is flushed. Keep the old file open, and its clusters taken, until that is done.
++     * The directory goes first: two names must never own the same clusters.
++     */
++    public static void replaceFile(Path staging, Path target) throws IOException {
++        try (FileChannel replaced = Files.isRegularFile(target) ? FileChannel.open(target, StandardOpenOption.READ) : null) {
++            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
++            flush(target.toAbsolutePath().getParent());
++            flush(target);
++        }
++    }
++
++    public static void flush(Path path) throws IOException {
++        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
++            channel.force(true);
++        }
++    }
++
+     public static void deleteDirectory(String dirPath) {
+         if (dirPath == null || dirPath.isBlank() || "/".equals(dirPath.trim()) || dirPath.trim().startsWith("/home")) {
+             return;

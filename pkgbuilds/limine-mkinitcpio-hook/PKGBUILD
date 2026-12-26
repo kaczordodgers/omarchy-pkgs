@@ -3,12 +3,14 @@ _pkgname="limine-entry-tool"
 pkgname="limine-mkinitcpio-hook"
 _gradle_version=9.7.1
 pkgver=1.41.2
-pkgrel=1
+pkgrel=2
 pkgdesc="Install kernels for the Limine bootloader."
 arch=('x86_64' 'aarch64')
 url="https://gitlab.com/Zesko/limine-entry-tool"
 # staged-uki-copy.patch: kernels, initramfs and UKIs are written beside the file on the
 # ESP and renamed over it, so a full ESP keeps the previous file and fails the install.
+# Each rename, also that of limine.conf, is on the disk before the old file is let go, so a
+# power loss leaves the old file or the new one.
 source=("${_pkgname}::git+${url}.git#tag=${pkgver}"
 	staged-uki-copy.patch)
 source_x86_64=("https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.2.4/graalvm-community-jdk-25i2-25.0.4_linux-x64_bin.tar.gz")
@@ -37,7 +39,7 @@ makedepends_x86_64=('gradle')
 backup=(etc/limine-entry-tool.conf)
 conflicts=('limine-entry-tool')
 sha256sums=('3fcbe65a6945514f4b88b1e737e368a3268d22e77cd5433ff177ccca1a7e1413'
-	'e5218497b5c83f69ea42136a75856a900186f7726f50c9d467013f747b09caab')
+	'49116a34cd9585e7f4e0f3ada4bdd4437f297ee45f35307ba5402cb62a303778')
 sha256sums_x86_64=('3f4a89de8eaa96f2ed677f09957c7e872cd8467aad3537f8b5394c1b8c4b942e')
 sha256sums_aarch64=('22286f7ecd21b9aedb3226b9bf797469e1bd3eefc491e12ef3dd49b452d230b7'
 	'acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a'
