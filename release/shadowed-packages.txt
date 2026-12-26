@@ -153,4 +153,5 @@ steam Adds lib32-libxrandr for the first-launch X11 update window and refreshes 
 steam-devices Split package of steam
 vulkan-freedreno Split package of mesa carrying Adreno X2-45 Turnip support until Arch Linux ARM ships it (aarch64 only)
 wlroots0.20 Carries Omarchy's patches for the boot splash, whose sway draws in CPU memory on every GPU
+xdg-desktop-portal-hyprland Carries upstream's fix for a shared window or screen that freezes for good after one failed frame; retire once Arch and Arch Linux ARM ship a release after 1.5.0
 yt-dlp YouTube breaks stale builds; the upstream zipapp, tracked hourly on the fast ring
