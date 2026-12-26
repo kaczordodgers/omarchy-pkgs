@@ -4,6 +4,7 @@ Hyprland fails a frame when its source changes size between the offer and the
 copy. The portal then kept the dead frame and never asked for another, so the
 shared window or screen stood still until the share was started again.
 
+Author: Pew (pewlovespawsocks on GitHub)
 Upstream: hyprwm/xdg-desktop-portal-hyprland b52bfe485e4f, unchanged, after
 1.5.0.
 

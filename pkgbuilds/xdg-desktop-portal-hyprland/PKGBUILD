@@ -44,7 +44,7 @@ source=("$_archive.tar.gz::$url/archive/v$pkgver/$_archive.tar.gz"
         request-frame-after-failure.patch)
 sha256sums=('8f9eddad706b0bbca2dc24f9894e07969ec5aed163249d6eac3932cfaf38e6a9'
             'da075667ab2aecb271f6cbd49490f14c725f417d7522c49269decf7f14431d3e'
-            '88a618583179edfc255056dcefbbfb92d61eaf095c6099e077de2febb08cf0ef')
+            'a3563e9e9a52f30a46d51979f003e7db17f514ec9186526d165bb51520c6205e')
 
 prepare() {
 	cd "$_archive"
