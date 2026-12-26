@@ -1,0 +1,19 @@
+diff --git a/src/xwayland/XWM.cpp b/src/xwayland/XWM.cpp
+--- a/src/xwayland/XWM.cpp
++++ b/src/xwayland/XWM.cpp
+@@ -1535,6 +1535,15 @@ int SXSelection::onRead(int fd, uint32_t mask) {
+ 
+     transfer->data.resize(oldSize + bytesRead);
+ 
++    // The data goes out as one request. On one that is too long, xcb shuts down the connection that manages every X11 window.
++    const size_t MAX_BYTES = sc<size_t>(xcb_get_maximum_request_length(g_pXWayland->m_wm->getConnection())) * 4 - sizeof(xcb_change_property_request_t) - sizeof(uint32_t);
++    if (transfer->data.size() > MAX_BYTES) {
++        LOG(Log::ERR, "[xwm] Selection is larger than the {} bytes an X11 request can hold - rejecting", MAX_BYTES);
++        g_pXWayland->m_wm->selectionSendNotify(&transfer->request, false);
++        transfers.erase(it);
++        return 0;
++    }
++
+     if (bytesRead == 0) {
+         if (transfer->data.empty()) {
+             LOG(Log::WARN, "[xwm] Transfer ended with zero bytes - rejecting");
