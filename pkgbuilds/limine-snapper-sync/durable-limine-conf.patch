@@ -1,0 +1,56 @@
+diff --git a/src/main/java/org/limine/snapper/processes/LimineWriter.java b/src/main/java/org/limine/snapper/processes/LimineWriter.java
+index 5df7436..12f20b6 100644
+--- a/src/main/java/org/limine/snapper/processes/LimineWriter.java
++++ b/src/main/java/org/limine/snapper/processes/LimineWriter.java
+@@ -128,9 +128,10 @@ public class LimineWriter {
+                 Utility.runCommand(Config.COMMANDS_BEFORE_SAVE, !Config.QUIET, false, true);
+                 runCommands = true;
+             }
+-            // Atomic write
++            // Atomic write, also through a power loss
+             Files.write(limineTmpConfigPath, lines, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+-            Files.move(limineTmpConfigPath, limineConfigPath, StandardCopyOption.REPLACE_EXISTING);
++            Utility.flush(limineTmpConfigPath);
++            Utility.replaceFile(limineTmpConfigPath, limineConfigPath);
+             Utility.runCommand("sync -f " + limineConfigPathStr, false, false, true);
+             Utility.infoMessage(Messages.get("info.updated"), limineConfigPathStr);
+             // Run command after save
+diff --git a/src/main/java/org/limine/snapper/processes/Utility.java b/src/main/java/org/limine/snapper/processes/Utility.java
+index fe1290d..3ccd0c5 100644
+--- a/src/main/java/org/limine/snapper/processes/Utility.java
++++ b/src/main/java/org/limine/snapper/processes/Utility.java
+@@ -7,6 +7,7 @@ import tools.jackson.databind.json.JsonMapper;
+ import java.io.*;
+ import java.math.BigDecimal;
+ import java.math.RoundingMode;
++import java.nio.channels.FileChannel;
+ import java.nio.file.*;
+ import java.nio.file.attribute.PosixFilePermission;
+ import java.nio.file.attribute.PosixFilePermissions;
+@@ -1152,6 +1153,26 @@ public class Utility {
+     }
+ 
+ 
++    /**
++     * Rename a flushed file over target, so that a power loss leaves the old file or the new one.
++     * On FAT the rename frees the replaced file's clusters, and target's own directory entry is written only
++     * when the renamed file is flushed. Keep the old file open, and its clusters taken, until that is done.
++     * The directory goes first: two names must never own the same clusters.
++     */
++    public static void replaceFile(Path source, Path target) throws IOException {
++        try (FileChannel replaced = Files.isRegularFile(target) ? FileChannel.open(target, StandardOpenOption.READ) : null) {
++            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
++            flush(target.toAbsolutePath().getParent());
++            flush(target);
++        }
++    }
++
++    public static void flush(Path path) throws IOException {
++        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
++            channel.force(true);
++        }
++    }
++
+     /**
+      * Run multiple commands.
+      */
