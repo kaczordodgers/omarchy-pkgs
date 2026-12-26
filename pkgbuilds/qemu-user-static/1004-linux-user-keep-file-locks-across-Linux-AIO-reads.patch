@@ -1,0 +1,119 @@
+From f96aaeacfebde5585096095e559b18b84ed74205 Mon Sep 17 00:00:00 2001
+From: kaczordodgers <336236323+kaczordodgers@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 20:16:36 +0100
+Subject: [PATCH] linux-user: keep the guest's file locks across Linux AIO
+ reads
+
+Each Linux AIO read duplicates its file descriptor and closes the copy
+when its event is collected.  Closing any descriptor of a file drops all
+POSIX record locks (fcntl F_SETLK) that the process holds on that file,
+so a guest loses its lock with its first AIO read.  MySQL 5.7 loses the
+lock on ibdata1 in crash recovery, and a second server then opens the
+same file.
+
+Don't duplicate the descriptor of a regular file or a block device:
+submit the read with the guest's own and remember device and inode.  The
+retry of a read that failed with EFAULT, because QEMU had write-protected
+its page again, uses the descriptor only if it is still that file.
+Pipes, sockets and other files are duplicated as before.
+
+If the guest closes the file between io_submit and io_getevents, a read
+that would have been retried now ends with EFAULT.
+
+Signed-off-by: kaczordodgers <336236323+kaczordodgers@users.noreply.github.com>
+---
+ linux-user/syscall.c | 43 ++++++++++++++++++++++++++++++++-----------
+ 1 file changed, 32 insertions(+), 11 deletions(-)
+
+diff --git a/linux-user/syscall.c b/linux-user/syscall.c
+index efd9adf..f9cf412 100644
+--- a/linux-user/syscall.c
++++ b/linux-user/syscall.c
+@@ -727,7 +727,10 @@ typedef struct AioRequest {
+     aio_context_t ctx;
+     abi_ulong guest_iocb;
+     struct iovec *iov;      /* QEMU's copy of a vectored request's iovecs */
+-    int fd;                 /* a read's own reference to its file, or -1 */
++    int fd;                 /* the file to retry a read from, or -1 */
++    bool own_fd;            /* fd is QEMU's own duplicate, to close */
++    dev_t dev;              /* else fd is the guest's, and must still be */
++    ino_t ino;              /* this file when the read is retried */
+     uint64_t seq;           /* insertion order, for io_destroy cutoff */
+     gint ref;               /* atomic: aio_requests and in-flight io_submit */
+ } AioRequest;
+@@ -754,7 +757,7 @@ static void aio_request_unref(AioRequest *req)
+     if (!g_atomic_int_dec_and_test(&req->ref)) {
+         return;
+     }
+-    if (req->fd >= 0) {
++    if (req->own_fd) {
+         close(req->fd);
+     }
+     g_free(req->iov);
+@@ -804,10 +807,12 @@ static bool aio_buffers_ok(CPUState *cpu, const AioRequest *req)
+ /*
+  * Copy the guest's iocb at @guest_iocb, and a vectored request's iovecs, into
+  * a new request and check the copies; QEMU only acts on what it copied.
+- * A read also takes its own reference to its file, for a retry when its
+- * event is collected: by then the guest may have closed the descriptor, or
+- * opened another file under its number. Return NULL if the iocb, its iovecs
+- * or its buffers are not guest memory.
++ * A read also remembers its file, for a retry when its event is collected:
++ * by then the guest may have closed the descriptor, or opened another file
++ * under its number. A pipe or socket is duplicated. A regular file or block
++ * device is not: closing any descriptor of a file drops all POSIX record
++ * locks the process holds on it, the guest's among them. Return NULL if the
++ * iocb, its iovecs or its buffers are not guest memory.
+  */
+ static AioRequest *aio_request_new(CPUState *cpu, aio_context_t ctx,
+                                    abi_ulong guest_iocb)
+@@ -848,10 +853,20 @@ static AioRequest *aio_request_new(CPUState *cpu, aio_context_t ctx,
+     }
+     if (cb->aio_lio_opcode == IOCB_CMD_PREAD ||
+         cb->aio_lio_opcode == IOCB_CMD_PREADV) {
+-        /* Without a reference (EMFILE), the read runs but is not retried. */
+-        req->fd = fcntl(cb->aio_fildes, F_DUPFD_CLOEXEC, 0);
+-        if (req->fd >= 0) {
+-            cb->aio_fildes = req->fd;
++        struct stat st;
++
++        if (fstat(cb->aio_fildes, &st) == 0 &&
++            (S_ISREG(st.st_mode) || S_ISBLK(st.st_mode))) {
++            req->fd = cb->aio_fildes;
++            req->dev = st.st_dev;
++            req->ino = st.st_ino;
++        } else {
++            /* Without a duplicate (EMFILE), the read is not retried. */
++            req->fd = fcntl(cb->aio_fildes, F_DUPFD_CLOEXEC, 0);
++            if (req->fd >= 0) {
++                req->own_fd = true;
++                cb->aio_fildes = req->fd;
++            }
+         }
+     }
+     return req;
+@@ -884,6 +899,12 @@ static void aio_event_finish(CPUState *cpu, AioRequest *req,
+         if (!aio_buffers_ok(cpu, req)) {
+             break;
+         }
++        if (!req->own_fd &&
++            (fstat(req->fd, &st) != 0 ||
++             st.st_dev != req->dev || st.st_ino != req->ino)) {
++            /* The guest closed the file: leave the read's EFAULT. */
++            break;
++        }
+         if (req->cb.aio_lio_opcode == IOCB_CMD_PREAD) {
+             one.iov_base = g2h_untagged(req->cb.aio_buf);
+             one.iov_len = req->cb.aio_nbytes;
+@@ -979,7 +1000,7 @@ static void aio_fork_end(bool child)
+             while (g_hash_table_iter_next(&iter, &key, NULL)) {
+                 AioRequest *req = key;
+ 
+-                if (req->fd >= 0) {
++                if (req->own_fd) {
+                     close(req->fd);
+                 }
+                 g_free(req->iov);
+-- 
+2.98.0
+
