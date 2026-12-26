@@ -1,6 +1,6 @@
 pkgname=aurora-audio
 pkgver=4.1.aurora5
-pkgrel=1
+pkgrel=2
 pkgdesc='Aurora Apple Silicon PipeWire/WirePlumber DSP profiles including M3/M4/M5 and J700'
 arch=('aarch64')
 groups=('omarchy-platform-apple-silicon')
@@ -27,6 +27,8 @@ replaces=('asahi-audio' 'asahi-audio-aurora')
 # - j614-v1-speakers.patch: adds the J614 (J614s M4 Pro / J614c M4 Max) legacy
 #   speaker DSP graph and the hw:AppleJ614,1 48 kHz / 6-channel WirePlumber pin
 #   while Omarchy runs speakersafetyd.
+# - unmute-plugged-headphones.patch: the mute part of aurora-silicon/asahi-audio
+#   9f456f8d60f8 (asahi-audio#65). Drop it once _commit contains that commit.
 # - speakersafetyd-j616.conf: aurora-silicon/alarm-aurora f757ef3e3a,
 #   packages/speakersafetyd-aurora-profiles/j616.conf (GPL-2.0-only): speakersafetyd
 #   2.0.1's j316.conf model values with the J616 sense layout.
@@ -44,6 +46,7 @@ source=("asahi-audio::git+$url.git#commit=$_commit"
         j604-mic-low-shelf.patch
         j604-v1-speakers.patch
         j614-v1-speakers.patch
+        unmute-plugged-headphones.patch
         speakersafetyd-j616.conf
         speakersafetyd-j604.conf
         speakersafetyd-j614.conf)
@@ -53,6 +56,7 @@ sha256sums=('SKIP'
             '4124c9485966db63b3bd5636d98c53a18da9168c87c64c6477d73afa882f92ea'
             '59f22bde90a4673861f1e82afb52a8618887a49fe28a1ee199b1cee39f05539f'
             '7a318b3bb50c1843b296bd1759edd0cc31ed2f47b47368e6bb3c4961a92742b3'
+            '51c3658b3093390f9a51cfefd11f7748287c71798173d29c2272f28e95e03024'
             'a410bfd1a17cb4ebaed95278152029c6e9dd5862d52a918c12a4b3db01f0ffaf'
             'efe2c35090952bc981eab7f6afd9e4458538518cec2c71356879697032786e92'
             '411045ed8a2a45e92ac79ab1b3ee9fd105634ced798a4dccc66f486106d03bf4')
@@ -63,6 +67,7 @@ prepare() {
   patch -p1 -s --fuzz=0 --no-backup-if-mismatch -f < ../j604-mic-low-shelf.patch
   patch -p1 -s --fuzz=0 --no-backup-if-mismatch -f < ../j604-v1-speakers.patch
   patch -p1 -s --fuzz=0 --no-backup-if-mismatch -f < ../j614-v1-speakers.patch
+  patch -p1 -s --fuzz=0 --no-backup-if-mismatch -f < ../unmute-plugged-headphones.patch
 }
 package() {
   # The profile files can be packaged without installing the target audio stack.
