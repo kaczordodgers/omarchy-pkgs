@@ -1,6 +1,6 @@
-From 71f8cb881b420d8372f9b72b174b001de208dde0 Mon Sep 17 00:00:00 2001
+From 121679c435e5d69b4fa6a07009c9422ed837640f Mon Sep 17 00:00:00 2001
 From: kaczordodgers <336236323+kaczordodgers@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 19:52:38 +0100
+Date: Sat, 26 Dec 2026 20:00:15 +0100
 Subject: [PATCH] linux-user: map over a host page past the end of a file
 
 An x86-64 library linked with segments 2 MiB apart is mapped by ld.so in
@@ -19,10 +19,12 @@ Populate the page for writing first.  EFAULT from that means that a
 write would raise SIGBUS.  If the page is private, put an anonymous page
 in its place: past the end of the file there is no content to keep.  A
 shared page has to show the file if that grows, so there the mapping
-fails with EFAULT; an anonymous one killed QEMU before.
+fails with EFAULT, and the page gets its protection back; an anonymous
+mapping killed QEMU before.
 
 Guest pages next to the new mapping, in the same host page, now read as
 zero, where Linux raises SIGBUS (or SIGSEGV, if they are PROT_NONE).
+If the file grows later, they stay zero, where Linux shows the file.
 Other host pages past the end keep their SIGBUS.  A read error of the
 disk also gives EFAULT and can't be told apart here: such a private page
 becomes zeroes too, where the mapping failed or QEMU was killed before.
@@ -32,11 +34,11 @@ a kernel before 5.14, which has no MADV_POPULATE_WRITE, nothing changes.
 
 Signed-off-by: kaczordodgers <336236323+kaczordodgers@users.noreply.github.com>
 ---
- linux-user/mmap.c | 43 +++++++++++++++++++++++++++++++++++++------
- 1 file changed, 37 insertions(+), 6 deletions(-)
+ linux-user/mmap.c | 47 +++++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 41 insertions(+), 6 deletions(-)
 
 diff --git a/linux-user/mmap.c b/linux-user/mmap.c
-index 138f48a..774c021 100644
+index 138f48a..ce2a3c3 100644
 --- a/linux-user/mmap.c
 +++ b/linux-user/mmap.c
 @@ -29,6 +29,7 @@
@@ -47,7 +49,7 @@ index 138f48a..774c021 100644
  #include "user/selfmap.h"
  
  #ifdef TARGET_ARM
-@@ -328,15 +329,31 @@ static bool mmap_pread(int fd, void *p, size_t len, off_t offset, bool zero)
+@@ -328,15 +329,32 @@ static bool mmap_pread(int fd, void *p, size_t len, off_t offset, bool zero)
      }
  }
  
@@ -80,12 +82,13 @@ index 138f48a..774c021 100644
 + * beyond its end, where any access raises SIGBUS.  Such a page has no
 + * content: if it is private, replace it with an anonymous page.  Guest
 + * pages next to the fragment, in the same host page, then read as zero
-+ * instead of raising SIGBUS.  A shared page can't be replaced, as it must
-+ * show the file if that grows, so mapping over a part of it fails.
++ * instead of raising SIGBUS, also if the file grows later.  A shared page
++ * can't be replaced, as it must show the file if that grows, so mapping
++ * over a part of it fails.
   */
  static bool mmap_frag(abi_ulong real_start, abi_ulong start, abi_ulong last,
                        int prot, int flags, int fd, off_t offset)
-@@ -399,6 +416,20 @@ static bool mmap_frag(abi_ulong real_start, abi_ulong start, abi_ulong last,
+@@ -399,6 +417,23 @@ static bool mmap_frag(abi_ulong real_start, abi_ulong start, abi_ulong last,
          mprotect(host_start, host_page_size, host_prot_old);
      }
  
@@ -93,6 +96,9 @@ index 138f48a..774c021 100644
 +    if (madvise(host_start, host_page_size, QEMU_MADV_POPULATE_WRITE) &&
 +        errno == EFAULT) {
 +        if (!host_page_is_private(host_start)) {
++            /* The guest's pages stay: take back the write access. */
++            mprotect(host_start, host_page_size,
++                     target_to_host_prot(prot_old));
 +            errno = EFAULT;
 +            return false;
 +        }
